@@ -8,6 +8,8 @@
 // "View analysis" link in the Tracked files table. PF's inline link button sets
 // `white-space: normal` on itself (so it can wrap in running text), which beats the
 // cell's fitContent nowrap and lets the column squeeze to "View / analysis".
-.lightwell-lens-view-analysis-link {
+// PF's rule is `.pf-v6-c-button.pf-m-link.pf-m-inline` (3 classes), so this has to
+// match it and add one — a bare `.lightwell-lens-view-analysis-link` loses.
+.pf-v6-c-button.pf-m-link.pf-m-inline.lightwell-lens-view-analysis-link {
   white-space: nowrap;
 }
