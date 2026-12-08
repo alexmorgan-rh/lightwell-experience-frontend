@@ -9,6 +9,7 @@ import {
   LwMetricsCountSlots,
   LwPageHeader,
   PageChromeSlot,
+  PageChromeSlotFooter,
   PageChromeSlots,
   PageTitleStack,
   type LwMetricsStackSeries,
@@ -19,6 +20,12 @@ import { LwMetricsDonutChart } from 'kit/components/assemblies/metrics/donut/met
 import { LwMetricsStackChart } from 'kit/components/assemblies/metrics/stack/metrics-stack-chart';
 import {
   Alert,
+  AlertActionCloseButton,
+  AlertActionLink,
+  AlertVariant,
+  Breadcrumb,
+  BreadcrumbItem,
+  ButtonVariant,
   CardBody,
   Content,
   Flex,
@@ -26,11 +33,15 @@ import {
   ModalFooter,
   ModalHeader,
   ModalVariant,
+  PageBreadcrumb,
   PageSection,
   Title,
   Truncate,
 } from '@patternfly/react-core';
 import { PlusIcon } from '@patternfly/react-icons';
+import EllipsisVIcon from '@patternfly/react-icons/dist/esm/icons/ellipsis-v-icon';
+import RhUiTrashIcon from '@patternfly/react-icons/dist/esm/icons/rh-ui-trash-icon';
+import { WarningModal } from '@patternfly/react-component-groups';
 import text from '@patternfly/react-styles/css/utilities/Text/text';
 import PackageCoverageTable from './components/PackageCoverageTable';
 import CveFixesBlock from './components/CveFixesBlock';
@@ -39,6 +50,12 @@ import { fetchAllCoveragePackages } from './components/ExportMenu';
 import { buildCoveragePdfPayload, COVERAGE_PDF_MAX_PACKAGES } from './pdf/coveragePdf';
 import { getCoverageReportPackages } from 'services/Lightwell/CoverageReportsApi';
 import { useCoverageReport } from './hooks/useCoverageReport';
+import {
+  useDeletePreviousUploadMutation,
+  useSaveUploadMutation,
+  useUploadTrackedQuery,
+} from './hooks/usePreviousUploads';
+import { lensNavigationPaths } from 'Hooks/Lightwell/navigation/lightwellNavigationPaths';
 import { usePackageCoverageTable } from './hooks/usePackageCoverageTable';
 import Loader from 'components/Loader';
 import LightwellNotFound from '../components/LightwellNotFound';
@@ -56,7 +73,16 @@ import {
   exportToJson,
   type ExportFormat,
 } from '../utils/exportUtils';
-import { LwButton, LwCard, LwMenu, LwModal, LwTitle } from 'kit/components/primitives';
+import {
+  LwAlert,
+  LwButton,
+  LwCard,
+  LwIcon,
+  LwMenu,
+  LwModal,
+  LwTitle,
+} from 'kit/components/primitives';
+import { formatDateDDMMMYYYY } from 'helpers';
 import { useContainerWidth } from '../hooks/useContainerWidth';
 import {
   COVERAGE_DONUT_WIDTH,
@@ -76,12 +102,28 @@ const DROP_LAST_CHROME_SEGMENT_OPTIONS = { dropLastChromeSegment: true };
 
 const CoverageReport = () => {
   const { reportUUID } = useParams();
-  const { filename, report, isLoading, isError, error, startOver } = useCoverageReport(reportUUID);
+  const { filename, report, improvement, isNewUpload, isLoading, isError, error, startOver } =
+    useCoverageReport(reportUUID);
+  const [isImprovementDismissed, setIsImprovementDismissed] = useState(false);
+  const [isNotifyOfferDismissed, setIsNotifyOfferDismissed] = useState(false);
+  const saveMutation = useSaveUploadMutation();
+  const deleteMutation = useDeletePreviousUploadMutation();
+  const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
+  const { data: isTracked = false, isLoading: isTrackedLoading } =
+    useUploadTrackedQuery(reportUUID);
   const rootPath = useLightwellRootPath();
   const appBreadcrumbsEnabled = useFlag('platform.chrome.app-breadcrumbs');
+  // Same trail as the Repositories → repository → package pages: parent, then this page.
+  const analysisCrumbTitle = filename ?? 'Match analysis';
   const breadcrumbs = useMemo(
-    () => [{ pathname: `${rootPath}/lens`, title: 'Lightwell Lens' }],
-    [rootPath],
+    () => [
+      { pathname: lensNavigationPaths.lens(rootPath), title: 'Lightwell Lens' },
+      {
+        pathname: lensNavigationPaths.lensReport(rootPath, reportUUID ?? ''),
+        title: analysisCrumbTitle,
+      },
+    ],
+    [rootPath, reportUUID, analysisCrumbTitle],
   );
 
   useRemoteHook({
@@ -173,6 +215,43 @@ const CoverageReport = () => {
   if (isError) throw error;
   if (!report) return <LightwellNotFound />;
 
+  // Tracking is opt-in (LWLP-5316): a fresh upload is untracked until the user
+  // saves it — from the "Save file" action or the offer shown right after upload.
+  // Tracked files get coverage emails; deleting the file is how tracking stops.
+  const handleSave = ({ fromTrackOffer = false } = {}) =>
+    saveMutation.mutate(report.uuid, {
+      onSuccess: () => {
+        setIsNotifyOfferDismissed(true);
+        notify({
+          variant: AlertVariant.success,
+          title: fromTrackOffer ? 'Tracking improvements for this file' : 'File saved',
+          description: "We'll email you when coverage improves for this file.",
+        });
+      },
+      onError: () =>
+        notify({
+          variant: AlertVariant.danger,
+          title: 'Could not save file',
+          description: 'Please try again.',
+        }),
+    });
+
+  // Same confirm-then-delete flow as the Tracked files table; afterwards there's
+  // no analysis left to show, so go back to the Lens upload page.
+  const handleDelete = () =>
+    deleteMutation.mutate(report.uuid, {
+      onSuccess: () => {
+        notify({ variant: AlertVariant.success, title: 'Upload deleted' });
+        startOver();
+      },
+      onError: () =>
+        notify({
+          variant: AlertVariant.danger,
+          title: 'Could not delete upload',
+          description: 'Please try again.',
+        }),
+    });
+
   // Drives every CVE surface (summary card, table columns, exports): when the
   // net-delta totals are all zero no package has CVE data worth showing.
   const hasCveData = getTotalCveCount(report.cve_summary) > 0;
@@ -257,6 +336,16 @@ const CoverageReport = () => {
 
   return (
     <>
+      {!appBreadcrumbsEnabled && (
+        <PageBreadcrumb isWidthLimited>
+          <Breadcrumb ouiaId='lightwell-lens-report-breadcrumb'>
+            <BreadcrumbItem component='button' onClick={startOver}>
+              Lightwell Lens
+            </BreadcrumbItem>
+            <BreadcrumbItem isActive>{analysisCrumbTitle}</BreadcrumbItem>
+          </Breadcrumb>
+        </PageBreadcrumb>
+      )}
       <LwPageHeader hero bodyWidth='100%' bodyMaxWidth='100%'>
         <PageChromeSlots>
           <PageChromeSlot>
@@ -301,8 +390,86 @@ const CoverageReport = () => {
                     },
                   ]}
                 />
+                {isTracked ? (
+                  <LwButton
+                    variant='plain'
+                    aria-label='Delete'
+                    // rh-ui icons sit on a padded 32-unit grid: at the 14px default the bin
+                    // reads smaller than its neighbours' icons. PF's lg icon (16px) evens it
+                    // out; the button stays a 37px square, level with the adjacent buttons.
+                    icon={
+                      <LwIcon size='lg'>
+                        <RhUiTrashIcon />
+                      </LwIcon>
+                    }
+                    isDisabled={deleteMutation.isPending}
+                    onClick={() => setIsConfirmingDelete(true)}
+                    ouiaId='lightwell-coverage-delete-button'
+                  />
+                ) : (
+                  <LwMenu
+                    isDisabled={isTrackedLoading || saveMutation.isPending}
+                    toggleProps={{
+                      variant: 'plain',
+                      icon: <EllipsisVIcon />,
+                      'aria-label': 'More actions',
+                      ouiaId: 'lightwell-coverage-more-actions-toggle',
+                    }}
+                    popperProps={{ position: 'right' }}
+                    items={[{ id: 'save', children: 'Save file', onSelect: () => handleSave() }]}
+                  />
+                )}
               </LwButtonGroup>
             </Flex>
+            {isNewUpload && !isNotifyOfferDismissed && !isTracked ? (
+              <PageChromeSlotFooter>
+                <LwAlert
+                  variant='info'
+                  isInline
+                  title='Get notified when coverage improves'
+                  actionLinks={
+                    <>
+                      <AlertActionLink
+                        onClick={() => handleSave({ fromTrackOffer: true })}
+                        isDisabled={saveMutation.isPending}
+                      >
+                        Track improvements for this file
+                      </AlertActionLink>
+                      <AlertActionLink onClick={() => setIsNotifyOfferDismissed(true)}>
+                        Don&apos;t track
+                      </AlertActionLink>
+                    </>
+                  }
+                  ouiaId='lightwell-coverage-notify-offer-alert'
+                >
+                  Lightwell Network adds packages regularly. We can email you when more of the
+                  packages in this file have a match.
+                </LwAlert>
+              </PageChromeSlotFooter>
+            ) : null}
+            {improvement && !isImprovementDismissed ? (
+              <PageChromeSlotFooter>
+                <LwAlert
+                  variant='success'
+                  isInline
+                  title={`Match coverage improved from ${getMatchedPackagePercentage({
+                    exact_matches: improvement.previous_matched,
+                    partial_matches: 0,
+                    total: report.total,
+                  })}% to ${percentage}%`}
+                  actionClose={
+                    <AlertActionCloseButton onClose={() => setIsImprovementDismissed(true)} />
+                  }
+                  ouiaId='lightwell-coverage-improvement-alert'
+                >
+                  {improvement.newly_matched.length}{' '}
+                  {improvement.newly_matched.length === 1 ? 'package' : 'packages'} that had no
+                  match when this file was analyzed on {formatDateDDMMMYYYY(improvement.since)}{' '}
+                  {improvement.newly_matched.length === 1 ? 'is' : 'are'} now in Lightwell Network:{' '}
+                  {improvement.newly_matched.join(', ')}.
+                </LwAlert>
+              </PageChromeSlotFooter>
+            ) : null}
           </PageChromeSlot>
         </PageChromeSlots>
 
@@ -461,6 +628,24 @@ const CoverageReport = () => {
           </LwButton>
         </ModalFooter>
       </LwModal>
+
+      {isConfirmingDelete ? (
+        <WarningModal
+          isOpen
+          title='Delete upload?'
+          withCheckbox={false}
+          confirmButtonLabel='Delete'
+          confirmButtonVariant={ButtonVariant.danger}
+          onConfirm={() => {
+            handleDelete();
+            setIsConfirmingDelete(false);
+          }}
+          onClose={() => setIsConfirmingDelete(false)}
+          ouiaId='lightwell-coverage-delete-confirm'
+        >
+          {`This permanently deletes ${filename ? `"${filename}"` : 'this file'} and its analysis. This cannot be undone.`}
+        </WarningModal>
+      ) : null}
     </>
   );
 };

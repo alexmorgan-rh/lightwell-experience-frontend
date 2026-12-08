@@ -41,6 +41,7 @@ it.each<[LwLabelStatus, string[], string[], boolean]>([
   ['validated', ['pf-m-purple', 'pf-m-outline'], [], false],
   ['remediated', ['pf-m-orange', 'pf-m-outline'], [], false],
   ['predisclosure', ['pf-m-orange'], ['pf-m-outline'], false],
+  ['improved', ['pf-m-green'], ['pf-m-outline', 'pf-m-success'], false],
 ])('maps status "%s" to its presentation', (status, has, hasNot, hasIcon) => {
   render(<LwLabel status={status}>Status</LwLabel>);
 

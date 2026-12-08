@@ -24,6 +24,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import EmptyTableDataView from 'components/EmptyTableDataView/EmptyTableDataView';
 import useTableActiveState from 'Hooks/tables/useTableActiveState';
 import { LIGHTWELL_LENS_USE_MOCK } from 'Pages/Lightwell/constants';
+import { getDummyAnalysisPackagesList, isDummyAnalysis } from '../mocks/dummyAnalysis';
 import {
   getMockCoveragePackagesList,
   MOCK_COVERAGE_PACKAGES_QUERY_KEY,
@@ -114,7 +115,9 @@ const PackageCoverageTable = ({
   showCveColumns,
   onPackageCountChange,
 }: PackageCoverageTableProps) => {
-  const useMock = LIGHTWELL_LENS_USE_MOCK;
+  // The LWLP-5316 dummy analysis serves its own fixed package list.
+  const isDummy = isDummyAnalysis(uuid);
+  const useMock = LIGHTWELL_LENS_USE_MOCK || isDummy;
   const ecosystemNames = ecosystems.map(({ name }) => name);
   const ecosystemSupportByName = new Map(
     ecosystems.map(({ name, supported }) => [name, supported]),
@@ -134,8 +137,18 @@ const PackageCoverageTable = ({
   const { page, perPage } = paginationProps;
 
   const mockPackagesQuery = useQuery({
-    queryKey: [MOCK_COVERAGE_PACKAGES_QUERY_KEY, page, perPage, debouncedFilters, ecosystemNames],
-    queryFn: () => getMockCoveragePackagesList(page, perPage, debouncedFilters, ecosystemNames),
+    queryKey: [
+      MOCK_COVERAGE_PACKAGES_QUERY_KEY,
+      isDummy ? uuid : 'mock',
+      page,
+      perPage,
+      debouncedFilters,
+      ecosystemNames,
+    ],
+    queryFn: () =>
+      isDummy
+        ? getDummyAnalysisPackagesList(page, perPage, debouncedFilters)
+        : getMockCoveragePackagesList(page, perPage, debouncedFilters, ecosystemNames),
     placeholderData: keepPreviousData,
     staleTime: 60000,
     enabled: useMock,

@@ -51,7 +51,8 @@ export const useManifestUpload = () => {
   useEffect(() => {
     if (step !== 'complete' || !reportUUID || !filename) return;
 
-    navigateToLensReport(reportUUID, { state: { filename } });
+    // `isNewUpload` lets the report offer coverage notifications (LWLP-5316).
+    navigateToLensReport(reportUUID, { state: { filename, isNewUpload: true } });
   }, [step, reportUUID, filename, navigateToLensReport]);
 
   useEffect(() => {

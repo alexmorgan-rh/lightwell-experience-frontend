@@ -166,3 +166,11 @@
 .pf-v6-c-table.pf-m-sticky-header {
   --pf-v6-c-table--m-sticky-header--BackgroundColor: transparent;
 }
+
+/* Switch label colour. PF 6.7.0's switch.css paints an unchecked switch's label
+ * with the subtle (grey) text colour, which reads as disabled and doesn't match
+ * PF's documentation demos. Keep the regular text colour whether on or off;
+ * disabled switches still get PF's disabled colour. */
+.pf-v6-c-switch {
+  --pf-v6-c-switch__input--not-checked__label--Color: var(--pf-t--global--text--color--regular);
+}

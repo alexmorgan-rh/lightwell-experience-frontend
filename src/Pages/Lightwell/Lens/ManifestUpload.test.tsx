@@ -8,6 +8,11 @@ import { apiError, taskError } from './utils/errors';
 
 jest.mock('./hooks/useManifestUpload');
 
+jest.mock('./components/PreviousUploadsTable', () => ({
+  __esModule: true,
+  default: () => <div>Previous uploads table</div>,
+}));
+
 jest.mock('@scalprum/react-core', () => ({
   useRemoteHook: jest.fn(),
 }));
@@ -154,5 +159,13 @@ describe('ManifestUpload', () => {
         /File size limit: Up to 10MB for POM files. Up to 15MB for all other supported formats./,
       ),
     ).toBeInTheDocument();
+  });
+
+  it('shows the tracked files table beneath the upload section', () => {
+    renderManifestUpload();
+
+    expect(screen.getByRole('region', { name: 'Tracked Lens files' })).toHaveTextContent(
+      'Previous uploads table',
+    );
   });
 });
