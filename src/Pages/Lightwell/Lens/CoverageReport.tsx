@@ -427,18 +427,16 @@ const CoverageReport = () => {
                   variant='info'
                   isInline
                   title='Get notified when coverage improves'
+                  actionClose={
+                    <AlertActionCloseButton onClose={() => setIsNotifyOfferDismissed(true)} />
+                  }
                   actionLinks={
-                    <>
-                      <AlertActionLink
-                        onClick={() => handleSave({ fromTrackOffer: true })}
-                        isDisabled={saveMutation.isPending}
-                      >
-                        Track improvements for this file
-                      </AlertActionLink>
-                      <AlertActionLink onClick={() => setIsNotifyOfferDismissed(true)}>
-                        Don&apos;t track
-                      </AlertActionLink>
-                    </>
+                    <AlertActionLink
+                      onClick={() => handleSave({ fromTrackOffer: true })}
+                      isDisabled={saveMutation.isPending}
+                    >
+                      Keep file and track improvements
+                    </AlertActionLink>
                   }
                   ouiaId='lightwell-coverage-notify-offer-alert'
                 >

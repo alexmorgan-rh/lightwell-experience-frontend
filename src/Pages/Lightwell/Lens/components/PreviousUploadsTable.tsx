@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { AlertVariant, ButtonVariant, Stack, StackItem } from '@patternfly/react-core';
+import { AlertVariant, ButtonVariant, Stack, StackItem, Truncate } from '@patternfly/react-core';
 import { DataViewState } from '@patternfly/react-data-view/dist/dynamic/DataView';
 import { WarningModal } from '@patternfly/react-component-groups';
 import { Link } from 'react-router-dom';
@@ -36,16 +36,22 @@ import {
   type CoverageUploadsSortBy,
 } from '../hooks/usePreviousUploads';
 
-// Like the repository Packages table: filter by name, sortable name/date columns
-// (plus Match analysis here), server-side so ordering spans every page.
+// Like the repository Packages table: filter by name, sortable columns, server-side
+// so ordering spans every page. The file name links to the analysis (Submissions style).
+// Eight columns don't fit fixed % widths: PF truncated sortable headers ("Uplo…") and
+// wrapped dates. Instead headers wrap (PF wrapping-header pattern) and data cells don't.
+// File name has a width so its Truncate can cut long names — verified to fit on one
+// line at ~1150px content width.
+const WRAP_HEADER = { isSortable: true, modifier: 'wrap' } as const;
 const COLUMNS: LwDataViewTh[] = [
-  { cell: 'File name', props: { width: 25, isSortable: true } },
-  { cell: 'Uploaded', props: { width: 15, isSortable: true } },
-  { cell: 'Last analyzed', props: { width: 15, isSortable: true } },
-  { cell: 'Match analysis', props: { width: 20, isSortable: true } },
-  // No visible header text for the link columns; screen readers still get a name.
-  // fitContent: sized to the link / icon button and never wraps ("View analysis").
-  { cell: '', props: { screenReaderText: 'View analysis', modifier: 'fitContent' } },
+  { cell: 'File name', props: { isSortable: true, width: 20 } },
+  { cell: 'Uploaded', props: WRAP_HEADER },
+  { cell: 'Last analyzed', props: WRAP_HEADER },
+  { cell: 'Match analysis', props: WRAP_HEADER },
+  { cell: 'Packages covered', props: WRAP_HEADER },
+  { cell: 'Exact matches', props: WRAP_HEADER },
+  { cell: 'Partial matches', props: WRAP_HEADER },
+  // No visible header text for the icon-button column; screen readers still get a name.
   { cell: '', props: { screenReaderText: 'Actions', modifier: 'fitContent' } },
 ];
 
@@ -55,10 +61,21 @@ const SORT_BY_COLUMN: Partial<Record<number, CoverageUploadsSortBy>> = {
   1: 'created_at',
   2: 'last_analyzed_at',
   3: 'match',
+  4: 'covered',
+  5: 'exact',
+  6: 'partial',
 };
 
+const coveredCount = (upload: CoverageUpload) => upload.exact_matches + upload.partial_matches;
+
 const matchPercent = (upload: CoverageUpload) =>
-  upload.total > 0 ? ((upload.exact_matches + upload.partial_matches) / upload.total) * 100 : -1;
+  upload.total > 0 ? (coveredCount(upload) / upload.total) * 100 : -1;
+
+/** "Packages covered" = exact + partial matches, out of every package in the file. */
+export const formatPackagesCovered = (upload: CoverageUpload): string =>
+  upload.total > 0
+    ? `${coveredCount(upload).toLocaleString()} / ${upload.total.toLocaleString()}`
+    : '—';
 
 /**
  * "Match analysis" = packages with an exact or partial match in Lightwell Network,
@@ -72,9 +89,8 @@ export const formatMatchAnalysis = (upload: CoverageUpload): string => {
 
 /**
  * "Tracked files": the Lens uploads the user is tracking for coverage improvements,
- * beneath the upload card. Filter by file name and sort by name, upload date, last
- * analyzed date or match analysis (repository Packages table pattern). Each row links back to its
- * Lens analysis and can be deleted (with confirmation). Renders via `LwDataView`.
+ * beneath the upload card. Filter by file name; sort by any data column (repository
+ * Packages table pattern). Each row's file name links to its Lens analysis and can be deleted (with confirmation). Renders via `LwDataView`.
  */
 const PreviousUploadsTable = () => {
   const [page, setPage] = useState(1);
@@ -134,14 +150,37 @@ const PreviousUploadsTable = () => {
   const rows: LwDataViewTr[] = uploads.map((upload) => ({
     id: upload.uuid,
     row: [
-      { cell: <code>{upload.filename}</code>, props: { sortValue: upload.filename.toLowerCase() } },
-      { cell: formatDateDDMMMYYYY(upload.created_at), props: { sortValue: upload.created_at } },
       {
-        cell: formatDateDDMMMYYYY(upload.last_analyzed_at),
-        props: { sortValue: upload.last_analyzed_at },
+        cell: (
+          <LwButton
+            variant='link'
+            isInline
+            component={(props) => (
+              <Link
+                {...props}
+                to={lensNavigationPaths.lensReport(rootPath, upload.uuid)}
+                state={{ filename: upload.filename }}
+              />
+            )}
+          >
+            {/* Middle truncation keeps the extension; PF's tooltip shows the full name. */}
+            <code>
+              <Truncate content={upload.filename} position='middle' />
+            </code>
+          </LwButton>
+        ),
+        props: { sortValue: upload.filename.toLowerCase() },
       },
       {
-        props: { sortValue: matchPercent(upload) },
+        cell: formatDateDDMMMYYYY(upload.created_at),
+        props: { sortValue: upload.created_at, modifier: 'nowrap' },
+      },
+      {
+        cell: formatDateDDMMMYYYY(upload.last_analyzed_at),
+        props: { sortValue: upload.last_analyzed_at, modifier: 'nowrap' },
+      },
+      {
+        props: { sortValue: matchPercent(upload), modifier: 'nowrap' },
         cell: (
           <>
             {formatMatchAnalysis(upload)}
@@ -154,24 +193,16 @@ const PreviousUploadsTable = () => {
         ),
       },
       {
-        cell: (
-          <LwButton
-            variant='link'
-            isInline
-            className='lightwell-lens-view-analysis-link'
-            aria-label={`View analysis for ${upload.filename}`}
-            component={(props) => (
-              <Link
-                {...props}
-                to={lensNavigationPaths.lensReport(rootPath, upload.uuid)}
-                state={{ filename: upload.filename }}
-              />
-            )}
-          >
-            View analysis
-          </LwButton>
-        ),
-        props: { modifier: 'fitContent' },
+        cell: formatPackagesCovered(upload),
+        props: { sortValue: coveredCount(upload), modifier: 'nowrap' },
+      },
+      {
+        cell: upload.exact_matches.toLocaleString(),
+        props: { sortValue: upload.exact_matches, modifier: 'nowrap' },
+      },
+      {
+        cell: upload.partial_matches.toLocaleString(),
+        props: { sortValue: upload.partial_matches, modifier: 'nowrap' },
       },
       {
         // Tracked: delete (= stop tracking). Untracked: the only action is to save it.

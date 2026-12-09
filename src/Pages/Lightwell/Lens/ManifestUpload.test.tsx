@@ -168,4 +168,33 @@ describe('ManifestUpload', () => {
       'Previous uploads table',
     );
   });
+
+  it('offers a "Keep file and track improvements" switch under the dropzone, on by default', async () => {
+    renderManifestUpload();
+
+    const toggle = screen.getByRole('switch', { name: 'Keep file and track improvements' });
+    expect(toggle).toBeChecked();
+    expect(useManifestUpload).toHaveBeenLastCalledWith({ trackOnUpload: true });
+
+    await userEvent.click(toggle);
+    expect(toggle).not.toBeChecked();
+    expect(useManifestUpload).toHaveBeenLastCalledWith({ trackOnUpload: false });
+  });
+
+  it('explains tracking in a popover from the help icon after the switch', async () => {
+    renderManifestUpload();
+
+    const help = screen.getByRole('button', { name: 'About tracking improvements' });
+    // PF label-help style: plain icon button without padding, so it adds no row height.
+    expect(help).toHaveClass('pf-m-plain', 'pf-m-no-padding');
+    // Default icon size, like PF's FormGroupLabelHelp (no lg Icon wrapper).
+    expect(help.querySelector('.pf-v6-c-icon')).toBeNull();
+    await userEvent.click(help);
+    expect(await screen.findByText('Get notified when coverage improves')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Lightwell Network adds packages regularly. We can email you when more of the packages in this file have a match.',
+      ),
+    ).toBeInTheDocument();
+  });
 });

@@ -224,13 +224,13 @@ describe('CoverageReport', () => {
     expect(alert).toHaveClass('pf-m-info');
 
     await userEvent.click(
-      within(alert).getByRole('button', { name: 'Track improvements for this file' }),
+      within(alert).getByRole('button', { name: 'Keep file and track improvements' }),
     );
     expect(mockSaveMutate).toHaveBeenCalledWith(defaultCoverageReportItem.uuid, expect.any(Object));
     expect(screen.queryByText('Get notified when coverage improves')).not.toBeInTheDocument();
   });
 
-  it("lets the user decline tracking with Don't track", async () => {
+  it('lets the user dismiss the tracking offer without saving', async () => {
     (useCoverageReport as jest.Mock).mockReturnValue({
       filename: 'test-sbom.json',
       report: defaultCoverageReportItem,
@@ -243,8 +243,8 @@ describe('CoverageReport', () => {
     const alert = screen
       .getByText('Get notified when coverage improves')
       .closest('.pf-v6-c-alert') as HTMLElement;
-    expect(within(alert).queryByRole('button', { name: /Close/ })).not.toBeInTheDocument();
-    await userEvent.click(within(alert).getByRole('button', { name: "Don't track" }));
+    expect(within(alert).queryByRole('button', { name: "Don't track" })).not.toBeInTheDocument();
+    await userEvent.click(within(alert).getByRole('button', { name: /Close/ }));
     expect(mockSaveMutate).not.toHaveBeenCalled();
     expect(screen.queryByText('Get notified when coverage improves')).not.toBeInTheDocument();
   });

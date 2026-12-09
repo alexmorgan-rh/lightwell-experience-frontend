@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   useCreateCoverageReportMutation,
   useCoverageReportQuery,
@@ -9,12 +9,21 @@ import { MOCK_UPLOAD } from '../../mockCoverageAnalysis';
 import type { ManifestUploadCardProps } from '../components/ManifestUploadCard';
 import { apiError, taskError, timeoutError, type ProcessError } from '../utils/errors';
 import { useLightwellNavigateTo } from 'Hooks/Lightwell/navigation/useLightwellNavigateTo';
+import { useSaveUploadMutation } from './usePreviousUploads';
 
 export type ProcessStep = 'select' | 'uploading' | 'analyzing' | 'complete' | 'error';
 
 const POLLING_RETRY_LIMIT = 40;
 
-export const useManifestUpload = () => {
+type UseManifestUploadOptions = {
+  /**
+   * "Keep file and track improvements" (LWLP-5316): save (track) the report as soon
+   * as its analysis completes, so the user lands on an already-tracked analysis.
+   */
+  trackOnUpload?: boolean;
+};
+
+export const useManifestUpload = ({ trackOnUpload = false }: UseManifestUploadOptions = {}) => {
   if (LIGHTWELL_LENS_USE_MOCK) return MOCK_UPLOAD;
 
   const [step, setStep] = useState<ProcessStep>('select');
@@ -27,6 +36,12 @@ export const useManifestUpload = () => {
   const { navigateToLensReport } = useLightwellNavigateTo();
 
   const createReport = useCreateCoverageReportMutation();
+  const saveUpload = useSaveUploadMutation();
+  // Read at completion time (the user may flip the switch mid-analysis) without
+  // re-running the navigation effect.
+  const trackOnUploadRef = useRef(trackOnUpload);
+  trackOnUploadRef.current = trackOnUpload;
+  const hasNavigatedRef = useRef(false);
 
   const shouldPoll = step === 'analyzing' && !!reportUUID;
   const isPolling = shouldPoll && pollCount <= POLLING_RETRY_LIMIT;
@@ -49,11 +64,24 @@ export const useManifestUpload = () => {
   }, [report, shouldPoll]);
 
   useEffect(() => {
-    if (step !== 'complete' || !reportUUID || !filename) return;
+    if (step !== 'complete' || !reportUUID || !filename || hasNavigatedRef.current) return;
+    hasNavigatedRef.current = true;
 
-    // `isNewUpload` lets the report offer coverage notifications (LWLP-5316).
-    navigateToLensReport(reportUUID, { state: { filename, isNewUpload: true } });
-  }, [step, reportUUID, filename, navigateToLensReport]);
+    // `isNewUpload` lets the report offer tracking (LWLP-5316) — unless the user
+    // already chose "Keep file and track improvements", in which case save first so
+    // the report opens tracked. A failed save just leaves it untracked, and the
+    // report's own offer covers that.
+    const openReport = () =>
+      navigateToLensReport(reportUUID, { state: { filename, isNewUpload: true } });
+    if (trackOnUploadRef.current) {
+      saveUpload
+        .mutateAsync(reportUUID)
+        .catch(() => undefined)
+        .finally(openReport);
+    } else {
+      openReport();
+    }
+  }, [step, reportUUID, filename, navigateToLensReport, saveUpload]);
 
   useEffect(() => {
     if (!shouldPoll) return;
@@ -111,6 +139,7 @@ export const useManifestUpload = () => {
   };
 
   const handleRetry = () => {
+    hasNavigatedRef.current = false;
     setStep('select');
     setFile(undefined);
     setReportUUID('');

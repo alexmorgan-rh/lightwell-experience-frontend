@@ -104,9 +104,13 @@ let mockUploads: CoverageUpload[] = [
 
 const delay = () => new Promise((resolve) => setTimeout(resolve, MOCK_LATENCY_MS));
 
-export type CoverageUploadsSortBy = 'filename' | 'created_at' | 'last_analyzed_at' | 'match';
+export type CoverageUploadsSortBy =
+  'filename' | 'created_at' | 'last_analyzed_at' | 'match' | 'covered' | 'exact' | 'partial';
 
-/** Proposed list query: `?search=&sort_by=&sort_direction=&offset=&limit=`. */
+/**
+ * Proposed list query: `?search=&sort_by=&sort_direction=&offset=&limit=`. With no
+ * `sort_by`, the default order is improved files first, then newest upload first.
+ */
 export type CoverageUploadsListParams = {
   search?: string;
   sortBy?: CoverageUploadsSortBy;
@@ -121,6 +125,9 @@ const SORT_KEYS: Record<CoverageUploadsSortBy, (upload: CoverageUpload) => strin
   created_at: (upload) => upload.created_at,
   last_analyzed_at: (upload) => upload.last_analyzed_at,
   match: matchRatio,
+  covered: (upload) => upload.exact_matches + upload.partial_matches,
+  exact: (upload) => upload.exact_matches,
+  partial: (upload) => upload.partial_matches,
 };
 
 const mockListUploads = async (
@@ -133,14 +140,17 @@ const mockListUploads = async (
   const filtered = term
     ? mockUploads.filter((upload) => upload.filename.toLowerCase().includes(term))
     : mockUploads;
-  // Default order (no sort chosen): newest upload first, as stored.
+  // Default order (no sort chosen): improved files first, then newest upload first.
+  const byDefault = (a: CoverageUpload, b: CoverageUpload) =>
+    Number(b.coverage_improved) - Number(a.coverage_improved) ||
+    b.created_at.localeCompare(a.created_at);
   const sorted = sortBy
     ? [...filtered].sort((a, b) => {
         const [x, y] = [SORT_KEYS[sortBy](a), SORT_KEYS[sortBy](b)];
         const cmp = x < y ? -1 : x > y ? 1 : 0;
         return sortDirection === 'asc' ? cmp : -cmp;
       })
-    : filtered;
+    : [...filtered].sort(byDefault);
   const offset = (page - 1) * limit;
   return {
     data: sorted.slice(offset, offset + limit),

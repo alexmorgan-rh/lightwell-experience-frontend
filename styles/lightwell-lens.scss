@@ -5,11 +5,14 @@
   margin-inline-start: var(--pf-t--global--spacer--sm);
 }
 
-// "View analysis" link in the Tracked files table. PF's inline link button sets
-// `white-space: normal` on itself (so it can wrap in running text), which beats the
-// cell's fitContent nowrap and lets the column squeeze to "View / analysis".
-// PF's rule is `.pf-v6-c-button.pf-m-link.pf-m-inline` (3 classes), so this has to
-// match it and add one — a bare `.lightwell-lens-view-analysis-link` loses.
-.pf-v6-c-button.pf-m-link.pf-m-inline.lightwell-lens-view-analysis-link {
-  white-space: nowrap;
+// "Keep file and track improvements" switch + help icon under the Lens dropzone.
+// lg (24px) above matches the card body's lg bottom padding below, so the switch has
+// equal space on both sides (the help button has no padding, so it adds no height).
+// sm (8px) label→icon gap: the nearest spacer to PF form label help's two-space gap
+// (6.5px in Red Hat Text).
+.lightwell-lens-track-on-upload {
+  display: flex;
+  align-items: center;
+  gap: var(--pf-t--global--spacer--sm);
+  margin-block-start: var(--pf-t--global--spacer--lg);
 }

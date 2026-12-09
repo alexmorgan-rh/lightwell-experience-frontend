@@ -79,10 +79,14 @@ describe('PreviousUploadsTable', () => {
     renderTable();
 
     expect(screen.getByRole('heading', { name: 'Tracked files' })).toBeInTheDocument();
-    const row = screen.getByText('payments-pom.xml').closest('tr') as HTMLElement;
+    const row = screen.getByRole('link', { name: 'payments-pom.xml' }).closest('tr') as HTMLElement;
     expect(within(row).getByText('30 Nov 2026')).toBeInTheDocument();
     expect(within(row).getByText('08 Dec 2026')).toBeInTheDocument();
     expect(within(row).getByText('68%')).toBeInTheDocument();
+    // Packages covered (exact + partial of total), exact matches, partial matches.
+    expect(within(row).getByText('34 / 50')).toBeInTheDocument();
+    expect(within(row).getByText('14')).toBeInTheDocument();
+    expect(within(row).getByText('20')).toBeInTheDocument();
   });
 
   it('shows an "Improved" label next to the % only when coverage improved', () => {
@@ -94,8 +98,12 @@ describe('PreviousUploadsTable', () => {
     );
     renderTable();
 
-    const plainRow = screen.getByText('payments-pom.xml').closest('tr') as HTMLElement;
-    const improvedRow = screen.getByText('better-pom.xml').closest('tr') as HTMLElement;
+    const plainRow = screen
+      .getByRole('link', { name: 'payments-pom.xml' })
+      .closest('tr') as HTMLElement;
+    const improvedRow = screen
+      .getByRole('link', { name: 'better-pom.xml' })
+      .closest('tr') as HTMLElement;
     expect(within(plainRow).queryByText('Improved')).not.toBeInTheDocument();
     expect(within(improvedRow).getByText('Improved').closest('.pf-v6-c-label')).toHaveClass(
       'lightwell-lens-improved-label',
@@ -105,35 +113,29 @@ describe('PreviousUploadsTable', () => {
     );
   });
 
-  it('links View analysis to the Lens analysis for that upload', () => {
+  it('links the file name to its Lens analysis', () => {
     mockedList.mockReturnValue(listResult([completed]));
     renderTable();
 
-    expect(
-      screen.getByRole('link', { name: 'View analysis for payments-pom.xml' }),
-    ).toHaveAttribute('href', '/lightwell/lens/report-1');
+    const link = screen.getByRole('link', { name: 'payments-pom.xml' });
+    expect(link).toHaveAttribute('href', '/lightwell/lens/report-1');
+    // Long names truncate in the middle (keeping the extension); PF's tooltip has the full name.
+    expect(link.querySelector('.pf-v6-c-truncate')).not.toBeNull();
+    expect(screen.queryByRole('link', { name: /View analysis/ })).not.toBeInTheDocument();
   });
 
-  it('labels the row link "View analysis" and gives tracked files a delete button', () => {
+  it('gives tracked files a delete button', () => {
     mockedList.mockReturnValue(listResult([completed]));
     renderTable();
 
-    const row = screen.getByText('payments-pom.xml').closest('tr') as HTMLElement;
-    expect(within(row).getByRole('link', { name: /View analysis/ })).toHaveTextContent(
-      'View analysis',
-    );
+    const row = screen.getByRole('link', { name: 'payments-pom.xml' }).closest('tr') as HTMLElement;
     const deleteButton = within(row).getByRole('button', { name: 'Delete payments-pom.xml' });
     // rh-ui trash at PF's lg icon size, matching the analysis page.
     expect(deleteButton.querySelector('.pf-v6-c-icon')).toHaveClass('pf-m-lg');
     expect(within(row).queryByRole('button', { name: /More actions/ })).not.toBeInTheDocument();
-    // "View analysis" sizes to its content and never wraps — the cell is fitContent, and
-    // the inline link itself opts out of PF's inline `white-space: normal`.
-    const viewLink = within(row).getByRole('link', { name: /View analysis/ });
-    expect(viewLink.closest('td')).toHaveClass('pf-m-fit-content');
-    expect(viewLink).toHaveClass('lightwell-lens-view-analysis-link');
   });
 
-  it('shows no visible header text above the link columns', () => {
+  it('shows the data columns, with no visible header text above the actions column', () => {
     mockedList.mockReturnValue(listResult([completed]));
     renderTable();
 
@@ -143,13 +145,18 @@ describe('PreviousUploadsTable', () => {
       'Uploaded',
       'Last analyzed',
       'Match analysis',
-      'View analysis', // screen-reader-only text
+      'Packages covered',
+      'Exact matches',
+      'Partial matches',
       'Actions', // screen-reader-only text
     ]);
-    // The only text in each link-column header is PatternFly's visually hidden span.
-    for (const header of [headers[4], headers[5]]) {
-      expect(header.querySelector('span')).toHaveClass(accessibilityStyles.screenReader);
-    }
+    // The only text in the actions header is PatternFly's visually hidden span.
+    expect(headers[7].querySelector('span')).toHaveClass(accessibilityStyles.screenReader);
+    // Long headers wrap instead of truncating; data cells stay on one line.
+    for (const header of headers.slice(1, 7)) expect(header).toHaveClass('pf-m-wrap');
+    const row = screen.getByRole('link', { name: 'payments-pom.xml' }).closest('tr') as HTMLElement;
+    const cells = within(row).getAllByRole('cell');
+    for (const cell of cells.slice(1, 7)) expect(cell).toHaveClass('pf-m-nowrap');
   });
 
   it('offers "Save file" in a more-actions menu for an untracked file', async () => {
@@ -207,7 +214,7 @@ describe('PreviousUploadsTable', () => {
     );
   });
 
-  it('sorts by file name, upload date, last analyzed date and match analysis', async () => {
+  it('sorts by every data column', async () => {
     mockedList.mockReturnValue(listResult([completed]));
     renderTable();
 
@@ -231,6 +238,15 @@ describe('PreviousUploadsTable', () => {
       20,
       expect.objectContaining({ sortBy: 'last_analyzed_at' }),
     );
+
+    for (const [column, sortBy] of [
+      ['Packages covered', 'covered'],
+      ['Exact matches', 'exact'],
+      ['Partial matches', 'partial'],
+    ]) {
+      await userEvent.click(screen.getByRole('button', { name: column }));
+      expect(mockedList).toHaveBeenLastCalledWith(1, 20, expect.objectContaining({ sortBy }));
+    }
 
     await userEvent.click(screen.getByRole('button', { name: 'File name' }));
     expect(mockedList).toHaveBeenLastCalledWith(
